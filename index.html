@@ -1,0 +1,797 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"> <!-- the font and 3D hosts never learn this page's address -->
+<title>Agent Office</title>
+<meta name="description" content="Live 3D office showing what each Claude Code session on this PC is doing.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='5' width='26' height='22' rx='8' fill='%23ff9f0a'/%3E%3Crect x='7' y='10' width='18' height='10' rx='5' fill='%231c1c1e'/%3E%3Ccircle cx='12' cy='15' r='2' fill='%238f8dff'/%3E%3Ccircle cx='20' cy='15' r='2' fill='%238f8dff'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap" rel="stylesheet">
+<style>
+/* Apple-style dark (set 11 Nov 2026), same tokens as the trading dashboard it is embedded in: black, grey surfaces,
+   indigo + orange. Glass blur only on the one desk card; the many moving labels stay solid so the 3D stays smooth. */
+:root{color-scheme:dark;--bg:#000;--card:#1c1c1e;--fill:rgba(118,118,128,.24);--line:rgba(255,255,255,.09);--text:#f5f5f7;--muted:#98989f;
+  --purple:#8f8dff;--accent:#5e5ce6;--orange:#ff9f0a;--ok:#30d158;--bad:#ff453a;--ease-out:cubic-bezier(.23,1,.32,1);
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:400 14px/1.45 var(--font);letter-spacing:-.01em;-webkit-font-smoothing:antialiased}
+:focus-visible{outline:2px solid var(--purple);outline-offset:2px}
+*{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.18) transparent}
+.app{display:grid;grid-template-columns:1fr 390px;height:100vh}
+.stage{position:relative;min-width:0;min-height:0;overflow:hidden;background:radial-gradient(ellipse at 50% 38%,#1e1e21 0%,#000 72%)}
+#gl,#labels{position:absolute;inset:0;width:100%;height:100%}
+#labels{pointer-events:none}
+.hint{position:absolute;left:18px;bottom:14px;color:var(--muted);font-size:12px;pointer-events:none}
+.empty{position:absolute;inset:auto 0 40px;text-align:center;color:var(--muted);font-size:13px;pointer-events:none}
+.loading{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font-size:13px}
+/* side panel: a black column of grouped grey cards */
+aside{display:flex;flex-direction:column;gap:10px;min-height:0;padding:0 12px 12px;overflow:auto}
+aside > :not(.feedwrap){flex:none} /* only the feed gives up height on a short window; the rest would overlap if squeezed */
+header{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;padding:18px 16px 2px}
+.intro{flex-basis:100%;margin:0;color:var(--muted);font-size:13px}
+.skip{position:absolute;left:8px;top:-48px;z-index:9;background:var(--accent);color:#fff;padding:8px 14px;border-radius:999px;font-weight:600}
+.skip:focus{top:8px}
+header h1{font-size:22px;margin:0;font-weight:700;letter-spacing:-.025em}
+.live{margin-left:auto;display:flex;align-items:center;gap:7px;font-size:13px;color:var(--muted)}
+.dot{width:8px;height:8px;border-radius:50%;background:#636366;flex:none}
+.live.on .dot{background:var(--ok);box-shadow:0 0 0 3px rgba(48,209,88,.22)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;min-height:32px} /* room for one row before data arrives */
+.chip{display:flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;border:0;background:var(--fill);color:var(--text);font:inherit;font-size:13px;cursor:pointer;transition:background .15s ease,transform .16s var(--ease-out)}
+.chip[aria-pressed=true]{background:#48484a}
+.chip[aria-pressed=true] small{color:#d1d1d6}
+@media (hover:hover) and (pointer:fine){.chip:hover{background:color-mix(in srgb,var(--c) 24%,var(--card))}}
+.chip:active{transform:scale(.96)}
+.chip small{color:#aeaeb2;font-size:12px}
+section,.feedwrap{background:var(--card);border-radius:18px;padding:14px 16px}
+h2{font-size:13px;color:var(--muted);margin:0 0 10px;font-weight:600;display:flex;justify-content:space-between}
+.now{display:flex;gap:12px;align-items:center}
+.now .ico{font-size:20px;width:40px;height:40px;display:grid;place-items:center;border-radius:50%;background:var(--fill);flex:none}
+.now b{display:block;font-size:17px;font-weight:600}
+.now span{color:var(--muted);font-size:13px;word-break:break-word;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.now time{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px;flex:none}
+.bar{height:4px;background:var(--fill);border-radius:4px;overflow:hidden;margin-bottom:10px}
+.bar:has(+ .plan .muted){display:none} /* no plan, no empty progress bar */
+.bar i{display:block;height:100%;border-radius:4px;background:var(--purple);width:0;transition:width .5s var(--ease-out)}
+ol.plan{list-style:none;margin:0;padding:0;display:grid;gap:5px;min-height:20px}
+ol.plan li{display:flex;gap:8px;font-size:14px;align-items:baseline}
+ol.plan li.completed{color:var(--muted)}
+ol.plan li.in_progress{font-weight:600}
+ol.plan .m{width:18px;flex:none;text-align:center}
+.stats{display:grid;grid-template-columns:repeat(4,1fr)}
+.stats div{text-align:center}
+.stats div + div{border-left:1px solid var(--line)}
+.stats b{display:block;font-size:20px;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.stats span{font-size:12px;color:var(--muted)}
+.feedwrap{flex:1;min-height:150px;display:flex;flex-direction:column;padding-bottom:0}
+ul.feed{list-style:none;margin:0;padding:0 0 12px;overflow:auto;flex:1;display:grid;align-content:start}
+ul.feed li{display:grid;grid-template-columns:8px 58px 20px 1fr;gap:6px;align-items:baseline;font-size:13px;padding:6px 0;color:#c7c7cc}
+ul.feed li + li{border-top:1px solid var(--line)}
+ul.feed li>span:last-child{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+ul.feed time{color:var(--muted);font-variant-numeric:tabular-nums;font-size:12px}
+ul.feed b{font-weight:500;color:var(--purple)}
+ul.feed:empty::before{content:"Nothing yet. Each step Claude takes shows up here.";color:var(--muted);font-size:13px}
+ul.feed li.bad{color:var(--bad)}
+ul.feed li.you{color:var(--orange)}
+.muted{color:var(--muted);font-size:13px}
+/* "Waiting on you": first card in the side panel; rows are buttons that pick the session */
+.wq.on{box-shadow:inset 0 0 0 1px rgba(255,159,10,.4)}
+.wq.on h2 span:first-child{color:var(--orange)}
+.wq h2{justify-content:flex-start;gap:8px;align-items:center}
+#wqCount:not(:empty){background:var(--orange);color:#000;font-weight:600;font-size:12px;line-height:18px;min-width:18px;padding:0 6px;border-radius:999px;text-align:center}
+.wq-row[aria-pressed=true]{background:var(--fill);box-shadow:inset 2px 0 0 var(--orange)}
+.wq-list{display:grid;gap:2px;margin:0 -8px}
+.wq-row{display:grid;grid-template-columns:8px 1fr auto;gap:10px;align-items:baseline;width:100%;padding:8px;border:0;border-radius:12px;background:none;color:var(--text);font:inherit;font-size:13px;text-align:left;cursor:pointer;transition:background .15s ease}
+@media (hover:hover) and (pointer:fine){.wq-row:hover{background:var(--fill)}}
+.wq-row>i{width:8px;height:8px;border-radius:50%;align-self:start;margin-top:6px;box-shadow:0 0 0 1px rgba(255,255,255,.4)} /* on the name line; the ring keeps a black robot's dot visible */
+.wq-row time.late{color:var(--bad)} /* waited over 10 minutes */
+.wq-row small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;color:#c7c7cc;font-size:13px;margin-top:1px}
+.wq-tag{font-style:normal;font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px;margin-right:6px;background:rgba(255,159,10,.18);color:var(--orange)}
+.wq-tag.q{background:rgba(143,141,255,.2);color:var(--purple)}
+.wq-row time{color:var(--orange);font-variant-numeric:tabular-nums;font-size:13px;font-weight:600}
+/* role card: the facts under "Right now" for the picked robot */
+.facts{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:12px 0 0;padding-top:10px;border-top:1px solid var(--line);font-size:13px}
+.facts dt{color:var(--muted)}
+.facts dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.facts ul{list-style:none;margin:0;padding:0;display:grid;gap:3px;color:#c7c7cc}
+.facts li{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.name.pick{pointer-events:auto;cursor:pointer} /* click a robot's name to open its card */
+@media (hover:hover) and (pointer:fine){.name.pick:hover{background:#3a3a3c}}
+/* 3D overlays */
+.tag{font:600 12px/1 var(--font);color:#f5f5f7;background:transparent;border:0;text-shadow:0 0 3px #000,0 0 8px #000,0 1px 10px #000;padding:5px 10px;border-radius:999px;white-space:nowrap;pointer-events:auto;cursor:pointer;transition:background .15s ease}
+.tag:hover{background:#3a3a3c}
+.tag.faded{opacity:0;pointer-events:none}
+.tag.faded:focus-visible{opacity:1} /* still reachable by keyboard */
+.namewrap{padding-top:30px} /* pushes the pill below the robot's feet */
+.name{display:flex;align-items:center;gap:5px;font:600 10.5px/1 var(--font);color:var(--text);background:rgba(28,28,30,.86);box-shadow:inset 0 0 0 .5px rgba(255,255,255,.16);padding:4px 9px 4px 6px;border-radius:999px;white-space:nowrap}
+.name i{width:8px;height:8px;border-radius:50%}
+.name span{color:#aeaeb2;font-weight:500}
+.bub{padding-bottom:34px} /* lifts the bubble clear of the head (CSS2D owns the transform) */
+/* the desk card floats, so it is the one piece of glass */
+.card{z-index:999!important;pointer-events:auto;width:240px;background:rgba(28,28,30,.88);-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);border-radius:18px;padding:14px;color:var(--text);font:13px/1.4 var(--font);
+  box-shadow:0 14px 34px rgba(0,0,0,.5),inset 0 .5px 0 rgba(255,255,255,.16)}
+.card header{all:unset;display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.card header b{font-size:15px;font-weight:600}
+.card .n{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--fill);font-weight:600;font-size:12px}
+.card .x{margin-left:auto;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--fill);border:0;color:#aeaeb2;font-size:15px;line-height:1;cursor:pointer;padding:0}
+.card .row{display:flex;justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding:7px 0}
+.card .busy{color:var(--orange);font-weight:600}
+.card ul{list-style:none;margin:0;padding:8px 0 0;border-top:1px solid var(--line);display:grid;gap:3px;color:#c7c7cc}
+.card li{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card li b{color:#b3b1ff;font-weight:600}
+.bub>div{max-width:min(230px,42vw);background:#f5f5f7;color:#1d1d1f;font:600 12px/1.3 var(--font);padding:6px 10px;border-radius:12px;box-shadow:0 4px 12px rgba(0,0,0,.35);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity .25s}
+.bub>div:empty{opacity:0}
+.bub.h>div{background:#2c2c2e;color:#e5e5ea;font-weight:500;font-size:11px} /* helpers talk quietly: only the lead robots get the bright bubble */
+@media (prefers-reduced-transparency:reduce){.card{background:#2c2c2e;-webkit-backdrop-filter:none;backdrop-filter:none}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+/* touch: finger-sized targets; the small room labels keep their look and get an invisible larger tap area */
+@media (pointer:coarse){.chip{min-height:44px}.card .x{position:relative;width:30px;height:30px;font-size:19px;color:#ebebf5}.card .x::after{content:"";position:absolute;inset:-7px}.tag::after{content:"";position:absolute;inset:-14px -6px}}
+@media (max-width:900px){.app{grid-template-columns:minmax(0,1fr);grid-template-rows:56vh auto;height:auto}aside{min-width:0}ul.feed{overflow:visible}ul.feed li:nth-child(n+31){display:none}} /* stacked: the feed scrolls with the page (latest 30), not inside its own box */
+@media (max-width:600px){.app{grid-template-rows:min(56vh,92vw) auto}.tag,.name{font-size:11px;padding:4px 8px}.name span,.intro,section:has(#plan>.muted){display:none}.bub>div{font-size:12px;max-width:66vw}.tag{background:rgba(28,28,30,.86)}}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<a class="skip" href="#feed">Skip to live feed</a>
+<main class="app">
+  <div class="stage" id="stage">
+    <canvas id="gl" aria-label="3D office: each robot is a Claude session, each room is the tool it is using"></canvas><div id="labels"></div>
+    <div class="loading" id="loading">Building the office…</div>
+    <p class="empty" id="empty" hidden>No robots yet. Send Claude a message and one walks in.</p>
+    <div class="hint" id="hint">Drag to turn · scroll to zoom · click a room</div>
+  </div>
+  <aside>
+    <header><h1>Agent Office</h1><div class="live" id="live"><span class="dot"></span><span id="liveTxt">Connecting…</span></div>
+      <p class="intro">Each robot is a Claude session. Each room is the tool it's using right now.</p></header>
+    <section class="wq" id="wq" aria-label="Waiting on you"><h2><span>Waiting on you</span><span id="wqCount"></span></h2><div class="wq-list" id="wqList"><p class="muted" style="margin:0 8px">Nobody right now.</p></div></section>
+    <div class="chips" id="chips"></div>
+    <section><h2>Right now</h2><div class="now" id="now"><div class="ico">☕</div><div><b>Idle</b><span>Send Claude a message to start</span></div></div><dl class="facts" id="facts" hidden></dl></section>
+    <section><h2><span>Plan</span><span id="planCount"></span></h2><div class="bar"><i id="planBar"></i></div><ol class="plan" id="plan"><li class="muted">No plan yet. Claude writes one for bigger jobs.</li></ol></section>
+    <section><h2>This session</h2><div class="stats" id="stats"><div><b>0</b><span>steps</span></div><div><b>0</b><span>reads</span></div><div><b>0</b><span>edits</span></div><div><b>0</b><span>commands</span></div></div></section>
+    <div class="feedwrap"><h2>Live feed</h2><ul class="feed" id="feed" tabindex="0" aria-label="Live feed"></ul></div>
+  </aside>
+</main>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { stationFor, verbFor, applyPlan, nudge, applyWait, waitWords } from './logic.mjs';
+
+// Robot model: "RobotExpressive" by Tomás Laulhé (CC0), from the three.js repo.
+const MODEL_URLS = [
+  'https://raw.githubusercontent.com/mrdoob/three.js/r170/examples/models/gltf/RobotExpressive/RobotExpressive.glb',
+  'https://threejs.org/examples/models/gltf/RobotExpressive/RobotExpressive.glb',
+];
+const REDUCE = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const TOUCH = matchMedia('(pointer: coarse)').matches;
+const C = { floor: '#2a2a2d', wall: '#46464b', furn: '#5a5a60', furnTop: '#77777d', dark: '#0f0f10', purple: '#7d7aff', orange: '#ff8a14' };
+
+// ---------- scene ----------
+const stage = document.getElementById('stage'), canvas = document.getElementById('gl');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, TOUCH ? 1 : 1.5)); // phones: fewer pixels, smoother frames
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMappingExposure = 1.35; // lifts the room out of the black page
+const labels = new CSS2DRenderer({ element: document.getElementById('labels') });
+const scene = new THREE.Scene();
+const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 100);
+camera.position.set(5 + 11, 11, 5 + 11);
+const controls = new OrbitControls(camera, stage);
+controls.target.set(5, 0.4, 5.2); controls.enableDamping = true; controls.enablePan = false;
+controls.minZoom = 0.7; controls.maxZoom = 2.6; controls.maxPolarAngle = 1.25; controls.minPolarAngle = 0.5;
+if (TOUCH) { // one finger scrolls the page; two fingers turn and zoom the office
+  controls.touches = { ONE: null, TWO: THREE.TOUCH.DOLLY_ROTATE };
+  stage.style.touchAction = 'pan-y'; document.getElementById('hint').textContent = 'Two fingers to turn and zoom · tap a room';
+}
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight, a = w / h;
+  const VIEW = Math.max(9.6, 15.4 / a); // fit the whole room on wide and narrow screens
+  camera.left = -VIEW * a / 2; camera.right = VIEW * a / 2; camera.top = VIEW / 2; camera.bottom = -VIEW / 2; camera.updateProjectionMatrix();
+  renderer.setSize(w, h, false); labels.setSize(w, h);
+}
+new ResizeObserver(resize).observe(stage);
+
+scene.add(new THREE.HemisphereLight('#e5e5ea', '#0f0f10', 1.5));
+const sun = new THREE.DirectionalLight('#fff3e6', 2.2);
+sun.position.set(12, 16, 6); sun.target.position.set(5, 0, 5); sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9, near: 1, far: 40 }); sun.shadow.bias = -0.0005;
+scene.add(sun, sun.target);
+for (const [c, x, z] of [[C.purple, 1.5, 1.5], [C.orange, 8.5, 8.5]]) { const p = new THREE.PointLight(c, 6, 7, 1.6); p.position.set(x, 2.2, z); scene.add(p); }
+
+const mat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: .75, metalness: .05, ...o });
+const glow = (color, k = 1.6) => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: k, roughness: .4 });
+function add(geo, material, x, y, z, parent = scene) { const m = new THREE.Mesh(geo, material); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; parent.add(m); return m; }
+const rbox = (w, h, d, material, x, y0, z, parent, r = .04) => add(new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2, h / 2, d / 2)), material, x, y0 + h / 2, z, parent);
+
+// room
+add(new THREE.BoxGeometry(10, .1, 10), mat(C.floor), 5, -.05, 5);
+const grid = new THREE.GridHelper(10, 10, '#3a3a3c', '#3a3a3c'); grid.position.set(5, .003, 5); scene.add(grid);
+add(new THREE.BoxGeometry(10, 2.2, .15), mat(C.wall), 5, 1.1, -.075);
+add(new THREE.BoxGeometry(.15, 2.2, 10), mat(C.wall), -.075, 1.1, 5);
+for (const x of [2.2, 5.4, 8.2]) add(new THREE.PlaneGeometry(1.1, .7), glow(C.purple, .35), x, 1.4, .005);
+for (const z of [3.2, 6.6]) { const w = add(new THREE.PlaneGeometry(1.1, .7), glow(C.orange, .35), .005, 1.4, z); w.rotation.y = Math.PI / 2; }
+add(new THREE.BoxGeometry(10, .06, .02), glow(C.purple), 5, .03, .01); // skirting light strips
+add(new THREE.BoxGeometry(.02, .06, 10), glow(C.orange), .01, .03, 5);
+
+// ---------- stations ----------
+const ST = {
+  files:  { name: 'Library',    icon: '📚', x: 1.0, z: 0.5 },
+  edit:   { name: 'Workbench',  icon: '✏️', x: 4.2, z: 0.5 },
+  term:   { name: 'Commands',   icon: '⌨️', x: 7.4, z: 1.2 },
+  inbox:  { name: 'Inbox',      icon: '📩', x: 0.5, z: 4.0 },
+  lounge: { name: 'Lounge',     icon: '☕', x: 4.0, z: 4.0 },
+  web:    { name: 'Web',        icon: '🌐', x: 7.6, z: 4.6 },
+  board:  { name: 'Plan board', icon: '📋', x: 0.8, z: 7.4 },
+  meet:   { name: 'Helpers',    icon: '🤝', x: 4.2, z: 7.3 },
+  tools:  { name: 'Toolbox',    icon: '🧰', x: 7.6, z: 7.8 },
+};
+const spin = [];
+function desk(g, x, z, screen) {
+  rbox(1.6, .5, .9, mat(C.furn), x + .8, 0, z + .45, g); rbox(1.62, .05, .92, mat(C.furnTop), x + .8, .5, z + .45, g);
+  rbox(.8, .5, .06, mat(C.dark), x + .8, .62, z + .15, g); add(new THREE.BoxGeometry(.06, .12, .06), mat(C.dark), x + .8, .6, z + .15, g);
+  if (screen) add(new THREE.PlaneGeometry(.72, .42), glow(screen), x + .8, .87, z + .185, g);
+}
+function build(k) {
+  const s = ST[k], { x, z } = s, g = new THREE.Group(); scene.add(g);
+  if (k === 'files') { s.fp = [x, z, x + 1.6, z + .6]; s.top = 1.45;
+    rbox(1.6, 1.45, .6, mat(C.furn), x + .8, 0, z + .3, g);
+    const cols = [C.purple, C.orange, '#71717a', '#5e5ce6', '#ffb340'];
+    for (let row = 0; row < 3; row++) for (let i = 0; i < 6; i++) { const h = .26 + ((i * 7 + row * 3) % 5) * .025;
+      add(new THREE.BoxGeometry(.18, h, .1), mat(cols[(i + row) % 5]), x + .2 + i * .24, .12 + row * .45 + h / 2, z + .62, g); } }
+  else if (k === 'edit') { s.fp = [x, z, x + 1.6, z + .9]; s.top = 1.1; desk(g, x, z, '#5e5ce6'); rbox(.45, .02, .32, mat('#e4e4e7'), x + .35, .55, z + .6, g); }
+  else if (k === 'term') { s.fp = [x, z, x + 1.6, z + .9]; s.top = 1.1; desk(g, x, z, '#c2410c'); rbox(.6, .03, .2, mat(C.dark), x + .8, .55, z + .6, g); }
+  else if (k === 'web') { s.fp = [x, z, x + 1.6, z + .9]; s.top = 1.1; desk(g, x, z, '#3f3da8');
+    const globe = add(new THREE.IcosahedronGeometry(.22, 1), new THREE.MeshStandardMaterial({ color: C.purple, emissive: C.purple, emissiveIntensity: 1.2, wireframe: true }), x + 1.35, .95, z + .55, g); spin.push(globe); }
+  else if (k === 'inbox') { s.fp = [x + .2, z, x + .8, z + .6]; s.top = .95;
+    rbox(.6, .95, .6, mat(C.furn), x + .5, 0, z + .3, g); add(new THREE.BoxGeometry(.4, .04, .02), mat(C.dark), x + .5, .7, z + .61, g);
+    add(new THREE.BoxGeometry(.05, .3, .05), mat('#71717a'), x + .85, .85, z + .3, g); add(new THREE.BoxGeometry(.05, .14, .2), glow(C.orange), x + .85, .95, z + .4, g); }
+  else if (k === 'lounge') { s.fp = [x, z, x + 2, z + .9]; s.top = .85;
+    add(new THREE.CylinderGeometry(1.5, 1.5, .01, 48), mat('#26255e'), x + 1, .005, z + 1, g);
+    rbox(2, .35, .9, mat('#3a3a3c'), x + 1, 0, z + .45, g); rbox(2, .85, .25, mat('#48484a'), x + 1, 0, z + .12, g);
+    rbox(.2, .55, .9, mat('#48484a'), x + .1, 0, z + .45, g); rbox(.2, .55, .9, mat('#48484a'), x + 1.9, 0, z + .45, g);
+    rbox(.5, .3, .35, mat(C.orange), x + .55, .35, z + .38, g, .1); }
+  else if (k === 'board') { s.fp = [x, z, x + 1.9, z + .12]; s.top = 1.75;
+    rbox(1.9, 1.2, .08, mat('#d4d4d8'), x + .95, .55, z + .06, g); add(new THREE.BoxGeometry(.06, .55, .06), mat(C.dark), x + .15, .275, z + .06, g); add(new THREE.BoxGeometry(.06, .55, .06), mat(C.dark), x + 1.75, .275, z + .06, g);
+    [[C.orange, .3, 1.4], [C.purple, .75, 1.45], ['#ffb340', 1.2, 1.35], [C.purple, .45, .95], ['#71717a', 1.0, .9], [C.orange, 1.5, 1.1]].forEach(([c, px, py]) => add(new THREE.BoxGeometry(.28, .28, .01), mat(c), x + px, py, z + .105, g)); }
+  else if (k === 'meet') { s.fp = [x + .05, z - .3, x + 1.55, z + 1.2]; s.top = .65;
+    add(new THREE.CylinderGeometry(.75, .75, .06, 40), mat(C.furnTop), x + .8, .55, z + .45, g); add(new THREE.CylinderGeometry(.12, .25, .55, 20), mat(C.dark), x + .8, .275, z + .45, g);
+    add(new THREE.TorusGeometry(.75, .025, 8, 48), glow(C.orange), x + .8, .58, z + .45, g).rotation.x = Math.PI / 2; }
+  else if (k === 'tools') { s.fp = [x, z, x + 1.2, z + .7]; s.top = .7;
+    rbox(1.2, .5, .7, mat('#ea580c'), x + .6, 0, z + .35, g, .06); add(new THREE.BoxGeometry(.5, .06, .06), mat(C.dark), x + .6, .62, z + .35, g);
+    add(new THREE.BoxGeometry(.06, .12, .06), mat(C.dark), x + .38, .55, z + .35, g); add(new THREE.BoxGeometry(.06, .12, .06), mat(C.dark), x + .82, .55, z + .35, g); }
+  s.cx = (s.fp[0] + s.fp[2]) / 2; s.cz = (s.fp[1] + s.fp[3]) / 2;
+  s.group = g; g.traverse(o => (o.userData.k = k)); s.done = 0; s.recent = [];
+  // ring that lights up while this desk is in use
+  s.ring = add(new THREE.RingGeometry(1.0, 1.12, 56), new THREE.MeshBasicMaterial({ color: C.orange, transparent: true, opacity: 0, side: THREE.DoubleSide }), s.cx, .012, s.cz);
+  s.ring.rotation.x = -Math.PI / 2; s.ring.castShadow = false; s.on = 0;
+  // the room label is also the keyboard way in: a button that opens the desk card
+  const el = document.createElement('button'); el.type = 'button'; el.className = 'tag'; el.textContent = `${s.icon} ${s.name}`;
+  el.setAttribute('aria-label', `${s.name}: show room details`); s.tagEl = el;
+  el.addEventListener('click', ev => { showCard(cardAt === k ? null : k); if (cardAt && !ev.detail) cardEl.querySelector('.x').focus(); });
+  el.addEventListener('pointerdown', ev => ev.stopPropagation()); // else the camera control captures the press and a mouse click never lands
+  const lab = new CSS2DObject(el); lab.position.set(s.cx, s.top + .6, s.cz); scene.add(lab); s.lab = lab;
+}
+Object.keys(ST).forEach(build);
+const spotXZ = (k, slot = 0) => { const s = ST[k], o = [0, .7, -.7, 1.4, -1.4][slot % 5]; return [Math.min(9.6, Math.max(.4, s.cx + o)), s.fp[3] + .55]; };
+const anchor = k => new THREE.Vector3(ST[k].cx, ST[k].top + .1, ST[k].cz);
+
+// ---------- path finding (grid A* + string pulling) ----------
+const RES = .25, G = 40, blocked = new Uint8Array(G * G);
+for (let gz = 0; gz < G; gz++) for (let gx = 0; gx < G; gx++) {
+  const wx = (gx + .5) * RES, wz = (gz + .5) * RES;
+  let b = wx < .3 || wz < .3 || wx > 9.7 || wz > 9.7;
+  for (const s of Object.values(ST)) if (wx > s.fp[0] - .25 && wx < s.fp[2] + .25 && wz > s.fp[1] - .25 && wz < s.fp[3] + .25) b = true;
+  blocked[gz * G + gx] = b;
+}
+const cell = v => Math.max(0, Math.min(G - 1, Math.floor(v / RES)));
+const free = (x, z) => !blocked[cell(z) * G + cell(x)];
+function sight(a, b) { const d = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.ceil(d / .08); for (let i = 1; i < n; i++) if (!free(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n)) return false; return true; }
+function findPath(sx, sz, tx, tz) {
+  const S = cell(sz) * G + cell(sx), T = cell(tz) * G + cell(tx);
+  const gS = new Float32Array(G * G).fill(Infinity), from = new Int32Array(G * G).fill(-1), done = new Uint8Array(G * G);
+  const h = i => Math.hypot(i % G - T % G, ((i / G) | 0) - ((T / G) | 0));
+  gS[S] = 0; let open = [S];
+  while (open.length) {
+    let bi = 0; for (let i = 1; i < open.length; i++) if (gS[open[i]] + h(open[i]) < gS[open[bi]] + h(open[bi])) bi = i;
+    const c = open.splice(bi, 1)[0]; if (c === T) break; done[c] = 1;
+    const cx = c % G, cz = (c / G) | 0;
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dz) continue; const nx = cx + dx, nz = cz + dz; if (nx < 0 || nz < 0 || nx >= G || nz >= G) continue;
+      const n = nz * G + nx; if (done[n] || (blocked[n] && n !== T)) continue;
+      if (dx && dz && (blocked[cz * G + nx] || blocked[nz * G + cx])) continue; // no corner cutting
+      const ng = gS[c] + (dx && dz ? 1.414 : 1); if (ng < gS[n]) { gS[n] = ng; from[n] = c; if (!open.includes(n)) open.push(n); }
+    }
+  }
+  if (from[T] < 0 && S !== T) return [[tx, tz]];
+  const cells = []; for (let c = T; c !== S && c >= 0; c = from[c]) cells.unshift([(c % G + .5) * RES, (((c / G) | 0) + .5) * RES]);
+  cells[cells.length - 1] = [tx, tz];
+  const out = []; let cur = [sx, sz], i = 0;
+  while (i < cells.length) { let j = cells.length - 1; while (j > i && !sight(cur, cells[j])) j--; out.push(cells[j]); cur = cells[j]; i = j + 1; }
+  return out;
+}
+
+// ---------- robots ----------
+let model = null, modelDone = false;
+async function loadModel() {
+  const loader = new GLTFLoader();
+  for (const url of MODEL_URLS) { try { return await loader.loadAsync(url); } catch (e) { console.warn('model load failed', url, e); } }
+  return null; // fallback robot is drawn from shapes below
+}
+const NAMES = ['Bolt', 'Pixel', 'Nova', 'Sprocket', 'Widget', 'Byte', 'Cog', 'Echo', 'Fizz', 'Gizmo', 'Jinx', 'Koda', 'Lumen', 'Mochi', 'Nimbus', 'Orbit', 'Pip', 'Quark', 'Rivet', 'Sparky', 'Tango', 'Volt', 'Zippy', 'Biscuit', 'Comet', 'Dynamo', 'Ember', 'Flux', 'Glitch', 'Halo', 'Ion', 'Juno', 'Kilo', 'Mango', 'Nugget', 'Pixie', 'Rusty', 'Taco', 'Waffle', 'Ziggy'];
+function nameFor(id) {
+  const taken = new Set([...sessions.values()].map(s => s.name).concat([...robots.values()].map(r => r.name)));
+  let h = 0; for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  let i = h % NAMES.length; for (let n = 0; n < NAMES.length && taken.has(NAMES[i]); n++) i = (i + 1) % NAMES.length;
+  return NAMES[i];
+}
+const COLORS = ['#ff8a14', '#7d7aff', '#d4d4d8', '#27272a', '#ffd60a', '#5e5ce6'];
+const pickColor = () => { const used = new Set([...sessions.values()].filter(s => !stale(s)).map(s => s.color)); return COLORS.find(c => !used.has(c)) ?? COLORS[colorIx++ % COLORS.length]; };
+
+function outlineMat(color, w) {
+  const c = new THREE.Color(color), dark = c.getHSL({}).l < .25; // a black robot gets a silver edge
+  const m = new THREE.MeshBasicMaterial({ color: dark ? new THREE.Color('#a1a1aa') : c.lerp(new THREE.Color('#ffffff'), .3), side: THREE.BackSide, toneMapped: false });
+  m.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\ntransformed += normalize(normal) * ${w.toFixed(5)};`); };
+  m.customProgramCacheKey = () => 'outline' + w.toFixed(5); // lead and helper use different widths
+  return m;
+}
+const poolTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(255,255,255,.9)'); gr.addColorStop(.45, 'rgba(255,255,255,.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c);
+})();
+function makeBody(color, helper) {
+  const holder = new THREE.Group(); let mixer = null, actions = {};
+  if (model) {
+    const m = SkeletonUtils.clone(model.scene);
+    m.traverse(o => { if (!o.isMesh) return; o.castShadow = true;
+      // glossy vinyl-toy finish
+      const src = o.material; o.material = new THREE.MeshPhysicalMaterial({ color: src.name === 'Main' ? color : src.color, roughness: src.name === 'Black' ? .2 : .32, metalness: 0, clearcoat: 1, clearcoatRoughness: .12 }); });
+    const size = new THREE.Box3().setFromObject(model.scene).getSize(new THREE.Vector3());
+    const k = (helper ? .68 : .95) / size.y; m.scale.setScalar(k); holder.add(m);
+    // glow outline: a slightly fattened back-face copy of each mesh, in a bright version of the robot colour
+    const meshes = []; m.traverse(o => o.isMesh && meshes.push(o)); m.updateMatrixWorld(true);
+    for (const o of meshes) {
+      const line = outlineMat(color, .018 / o.getWorldScale(new THREE.Vector3()).x); // parts are scaled differently inside the model file
+      const h = o.isSkinnedMesh ? new THREE.SkinnedMesh(o.geometry, line) : new THREE.Mesh(o.geometry, line);
+      if (o.isSkinnedMesh) h.bind(o.skeleton, o.bindMatrix);
+      if (o.morphTargetInfluences) { h.morphTargetInfluences = o.morphTargetInfluences; h.morphTargetDictionary = o.morphTargetDictionary; }
+      h.position.copy(o.position); h.quaternion.copy(o.quaternion); h.scale.copy(o.scale); h.frustumCulled = false;
+      o.parent.add(h);
+    }
+    mixer = new THREE.AnimationMixer(m);
+    for (const clip of model.animations) actions[clip.name] = mixer.clipAction(clip);
+    for (const n of ['Wave', 'ThumbsUp', 'No', 'Sitting']) if (actions[n]) { actions[n].setLoop(THREE.LoopOnce); actions[n].clampWhenFinished = true; }
+  } else {
+    const k = helper ? .7 : 1;
+    rbox(.36 * k, .42 * k, .26 * k, mat(color), 0, .2 * k, 0, holder, .08); rbox(.34 * k, .26 * k, .28 * k, mat('#e4e4e7'), 0, .66 * k, 0, holder, .08);
+    add(new THREE.BoxGeometry(.24 * k, .08 * k, .02), glow(color), 0, .8 * k, .15 * k, holder);
+  }
+  return { holder, mixer, actions };
+}
+function setBase(r, name) {
+  if (r.base === name) return; const prev = r.actions[r.base], next = r.actions[name]; r.base = name;
+  if (!next) return; next.reset().setEffectiveWeight(1).fadeIn(.25).play(); if (prev) prev.fadeOut(.25);
+}
+function emote(r, name) {
+  const a = r.actions[name]; if (!a || REDUCE) return; const base = r.actions[r.base];
+  a.reset().fadeIn(.15).play(); if (base) base.fadeOut(.15);
+  const back = e => { if (e.action !== a) return; r.mixer.removeEventListener('finished', back); a.fadeOut(.2); if (r.actions[r.base]) r.actions[r.base].reset().fadeIn(.2).play(); };
+  r.mixer.addEventListener('finished', back);
+}
+
+const sessions = new Map(), robots = new Map();
+function robot(s, agent) {
+  const key = s.sid + (agent ? ':' + agent : '');
+  let r = robots.get(key); if (r) return r;
+  const obj = new THREE.Group(); scene.add(obj);
+  const name = agent ? nameFor(agent) : s.name;
+  const tagEl = document.createElement('div'); tagEl.className = 'namewrap';
+  tagEl.innerHTML = `<div class="name"><i style="background:${s.color}"></i><b></b><span></span></div>`;
+  tagEl.querySelector('b').textContent = name; tagEl.querySelector('span').textContent = agent ? 'helper' : 'in ' + s.cwd;
+  tagEl.firstChild.classList.add('pick'); tagEl.firstChild.addEventListener('click', () => pickSession(s.sid, agent ? key : null)); // a helper gets its own card
+  tagEl.firstChild.addEventListener('pointerdown', ev => ev.stopPropagation()); // else the camera control captures the press and the click never lands
+  const tag = new CSS2DObject(tagEl); obj.add(tag);
+  const bubEl = document.createElement('div'); bubEl.className = agent ? 'bub h' : 'bub'; const bubble = document.createElement('div'); bubEl.appendChild(bubble);
+  const bub = new CSS2DObject(bubEl); bub.position.set(0, agent ? .72 : 1.0, 0); obj.add(bub);
+  // soft coloured light pool on the floor under the robot
+  const pool = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: poolTex, color: s.color, transparent: true, opacity: .75, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+  pool.rotation.x = -Math.PI / 2; pool.position.y = .012; pool.scale.setScalar(agent ? .85 : 1.2); obj.add(pool);
+  r = { key, s, agent, name, obj, pool, pill: tagEl.firstChild, mixer: null, actions: {}, bubble, base: null, at: null, slot: 0, q: [], busy: false, pending: new Map(), early: new Map(), path: null, tween: null, face: 0, seated: false };
+  robots.set(key, r); setBase(r, 'Idle');
+  walkTo(r, agent ? 'meet' : 'lounge', true); if (!agent) sit(r, true);
+  if (modelDone) attachBody(r); // otherwise the body arrives with the model; the robot's state and labels work already
+  return r;
+}
+function attachBody(r) {
+  const { holder, mixer, actions } = makeBody(r.s.color, !!r.agent);
+  r.obj.add(holder); r.holder = holder; r.mixer = mixer; r.actions = actions;
+  const b = r.base; r.base = null; setBase(r, b || 'Idle');
+}
+function removeRobot(r) {
+  scene.remove(r.obj);
+  // free this robot's own materials (geometry is shared with the model, so it stays)
+  r.obj.traverse(o => { if (o.isCSS2DObject) o.element.remove(); if (o.material) [].concat(o.material).forEach(m => m.dispose()); });
+  r.pool.geometry.dispose(); r.mixer?.stopAllAction(); robots.delete(r.key);
+}
+function slotFor(r, k) { const used = new Set([...robots.values()].filter(o => o !== r && o.at === k).map(o => o.slot)); let i = 0; while (used.has(i)) i++; return i; }
+function faceStation(r) { const a = anchor(r.at), p = r.obj.position; r.face = Math.atan2(a.x - p.x, a.z - p.z); }
+function tweenTo(r, x, z, dur) { return new Promise(res => { r.tween = { from: r.obj.position.clone(), to: new THREE.Vector3(x, 0, z), t0: performance.now(), dur, res }; }); }
+async function walkTo(r, k, instant) {
+  if (r.at !== k || instant) { r.slot = slotFor(r, k); r.at = k; }
+  const [tx, tz] = spotXZ(k, r.slot);
+  if (instant || REDUCE) { r.seated = false; r.obj.position.set(tx, 0, tz); faceStation(r); r.obj.rotation.y = r.face; setBase(r, 'Idle'); return; }
+  if (r.seated) await standUp(r);
+  const p = r.obj.position; if (Math.hypot(p.x - tx, p.z - tz) < .05) { faceStation(r); return; }
+  await new Promise(res => { r.path = findPath(p.x, p.z, tx, tz); setBase(r, 'Walking'); r.arrive = () => { faceStation(r); setBase(r, 'Idle'); res(); }; });
+}
+async function sit(r, instant) {
+  if (r.at !== 'lounge' || r.seated || r.agent || r.slot > 2) return; // the couch seats 3; the rest stand in front
+  const [x] = spotXZ('lounge', r.slot), z = ST.lounge.z + .5;
+  r.face = 0; r.seated = true; setBase(r, 'Sitting');
+  if (instant || REDUCE) { r.obj.position.set(x, 0, z); r.obj.rotation.y = 0; return; }
+  await tweenTo(r, x, z, 600);
+}
+async function standUp(r) { const [x, z] = spotXZ(r.at, r.slot); setBase(r, 'Idle'); r.seated = false; await tweenTo(r, x, z, 350); }
+
+// ---------- data packets ----------
+const packets = [], PACKET_GEO = [0, 1, 2, 3].map(i => new THREE.SphereGeometry(.06 - i * .012, 12, 8)); // shared by every packet
+function packet(r, k, color, out) {
+  if (!live || REDUCE) return;
+  const head = r.obj.position.clone().setY(r.agent ? .75 : 1.0), a = anchor(k);
+  const [from, to] = out ? [head, a] : [a, head];
+  const mid = from.clone().add(to).multiplyScalar(.5).setY(Math.max(from.y, to.y) + .8);
+  const curve = new THREE.QuadraticBezierCurve3(from, mid, to), t0 = performance.now();
+  for (let i = 0; i < 4; i++) {
+    const m = new THREE.Mesh(PACKET_GEO[i], new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1 - i * .22 }));
+    scene.add(m); packets.push({ m, curve, t0: t0 + i * 45, dur: 600 });
+  }
+}
+
+// ---------- desk cards (click a desk) ----------
+let hover = null, cardAt = null, hoverSid = null, fitCard = false;
+const cardEl = document.createElement('div'); cardEl.className = 'card'; cardEl.hidden = true;
+const card = new CSS2DObject(cardEl); scene.add(card);
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+// fingers are blunt: on touch, a tap that misses the furniture still opens the nearest room within 36px
+function nearRoom(ev) {
+  const r = canvas.getBoundingClientRect(); let best = null, bestD = 36;
+  for (const k in ST) { const p = anchor(k).project(camera), d = Math.hypot((p.x + 1) / 2 * r.width + r.left - ev.clientX, (1 - p.y) / 2 * r.height + r.top - ev.clientY); if (d < bestD) { bestD = d; best = k; } }
+  return best;
+}
+function pick(ev) {
+  const r = canvas.getBoundingClientRect(); ndc.set((ev.clientX - r.left) / r.width * 2 - 1, -(ev.clientY - r.top) / r.height * 2 + 1);
+  ray.setFromCamera(ndc, camera); const hit = ray.intersectObjects(Object.values(ST).map(s => s.group), true)[0];
+  return hit?.object.userData.k ?? null;
+}
+function showCard(k) {
+  const fresh = k && k !== cardAt;
+  cardAt = k; cardEl.hidden = !k; // label hiding is handled in layoutLabels
+  if (!k) return;
+  if (fresh) { // a card over a desk by the back wall would poke out of the top: slide it down just enough
+    card.center.set(.5, .5); fitCard = true; // measured in tick(), right after the renderer has placed the new card
+  }
+  const s = ST[k], here = [...robots.values()].filter(r => r.at === k && !r.seated);
+  card.position.set(s.cx, s.top + .25, s.cz);
+  setHTML(cardEl, `<header><span class="n" title="Robots in this room">${here.length}</span><b>${s.icon} ${s.name}</b><button class="x" data-key="x" aria-label="Close">×</button></header>
+    <div class="row"><span>${s.on ? '<span class="busy">Busy</span>' : here.length ? 'Standing by' : 'Empty'}</span><span>${here.map(r => esc(r.name)).join(', ') || 'Nobody here'}</span></div>
+    <div class="row"><span>Steps done here</span><b>${s.done}</b></div>
+    <ul>${s.recent.length ? s.recent.map(x => `<li><b>${esc(x.who)}</b> ${esc(x.text)}</li>`).join('') : '<li>Nothing done here yet</li>'}</ul>`);
+}
+cardEl.addEventListener('click', ev => { if (ev.target.closest('.x')) { const k = cardAt; showCard(null); ST[k].tagEl.focus({ preventScroll: true }); } });
+addEventListener('keydown', ev => { if (ev.key === 'Escape' && cardAt) { const k = cardAt; showCard(null); ST[k].tagEl.focus({ preventScroll: true }); } });
+let down = null;
+stage.addEventListener('pointerdown', ev => (down = [ev.clientX, ev.clientY]));
+stage.addEventListener('pointerup', ev => {
+  if (!down || Math.hypot(ev.clientX - down[0], ev.clientY - down[1]) > 5 || ev.target.closest('.card, .tag, .name')) return; // a drag turns the camera
+  const k = pick(ev) ?? (TOUCH ? nearRoom(ev) : null); showCard(k === cardAt ? null : k);
+});
+stage.addEventListener('pointermove', ev => { if (ev.buttons) return; hover = pick(ev); stage.style.cursor = hover ? 'pointer' : ''; });
+
+// ---------- frame loop ----------
+const clock = new THREE.Clock(), lerpAngle = (a, b, t) => a + (((b - a + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI) * t;
+const SPEED = 2.0;
+// Screen-space label layout, so room labels, name pills and speech bubbles never cover each other.
+const v3 = new THREE.Vector3();
+const toScreen = (p, w, h, lift = 0) => { v3.copy(p); v3.y += lift; v3.project(camera); return [(v3.x + 1) / 2 * w, (1 - v3.y) / 2 * h]; };
+const depth = r => r.obj.position.x + r.obj.position.z; // bigger = nearer the viewer
+function layoutLabels() {
+  const w = stage.clientWidth, h = stage.clientHeight, narrow = w < 600, list = [...robots.values()], placed = [], writes = [];
+  // read every size first, then write: mixing the two forces the browser to lay out the page once per read
+  const size = el => [el.offsetWidth, el.offsetHeight];
+  const tagSize = Object.values(ST).map(s => size(s.tagEl)), pillSize = list.map(r => size(r.pill)), bubSize = list.map(r => size(r.bubble));
+  // 1. room labels fade (but stay keyboard-focusable) while a robot there talks, while their card is open,
+  //    or on a phone when the room is empty
+  Object.entries(ST).forEach(([k, s], i) => {
+    const here = list.filter(r => r.at === k);
+    const fade = cardAt === k || here.some(r => r.bubble.textContent) || (narrow && !here.length);
+    writes.push(() => s.tagEl.classList.toggle('faded', fade));
+    if (!fade) { const [x, y] = toScreen(s.lab.position, w, h); placed.push({ x, y, w: tagSize[i][0], h: tagSize[i][1] }); }
+  });
+  // 2. name pills sit 15 px below the feet; far robots first, nearer ones step down past them
+  for (const i of list.map((_, i) => i).sort((a, b) => depth(list[a]) - depth(list[b]))) {
+    const r = list[i], [x, y] = toScreen(r.obj.position, w, h), box = { x, y: y + 15, w: pillSize[i][0], h: pillSize[i][1] };
+    const dy = nudge(box, placed, 1, 2); placed.push({ ...box, y: box.y + dy });
+    writes.push(() => (r.pill.style.transform = dy ? `translateY(${dy}px)` : ''));
+  }
+  // 3. bubbles sit 17 px above the head point, kept inside the stage; near robots first, farther ones step up
+  for (const i of list.map((_, i) => i).filter(i => list[i].bubble.textContent).sort((a, b) => depth(list[b]) - depth(list[a]))) {
+    const r = list[i], [x0, y] = toScreen(r.obj.position, w, h, r.agent ? .72 : 1.0), [bw, bh] = bubSize[i];
+    const dx = Math.max(6 - (x0 - bw / 2), Math.min(0, w - 6 - (x0 + bw / 2)));
+    const box = { x: x0 + dx, y: y - 17, w: bw, h: bh }, dy = nudge(box, placed, -1, 4);
+    placed.push({ ...box, y: box.y - dy });
+    writes.push(() => (r.bubble.style.transform = `translate(${dx}px,${-dy}px)`));
+  }
+  writes.forEach(f => f());
+}
+let lastDraw = 0, onScreen = true;
+new IntersectionObserver(([e]) => (onScreen = e.isIntersecting)).observe(stage); // scrolled away (phone layout): stop drawing
+// the desktop app (app.py) sets aoHidden while it sits in the tray: the frame loop stops completely, and aoWake restarts it
+let ticking = true;
+window.aoWake = () => { if (!ticking) { ticking = true; clock.getDelta(); requestAnimationFrame(tick); } };
+function tick(now) {
+  if (window.aoHidden) { ticking = false; return; }
+  requestAnimationFrame(tick);
+  if (!onScreen || now - lastDraw < 32) return; // 30 fps is plenty here and halves the GPU work
+  lastDraw = now;
+  const dt = Math.min(clock.getDelta(), 1); // real elapsed time, so slow or background tabs don't make robots crawl
+  for (const r of robots.values()) {
+    r.mixer?.update(dt);
+    const p = r.obj.position;
+    if (r.tween) { const t = Math.min(1, (now - r.tween.t0) / r.tween.dur), e = t < .5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2; p.lerpVectors(r.tween.from, r.tween.to, e); if (t >= 1) { const res = r.tween.res; r.tween = null; res(); } }
+    else if (r.path) {
+      const [tx, tz] = r.path[0], dx = tx - p.x, dz = tz - p.z, d = Math.hypot(dx, dz), step = SPEED * dt;
+      if (d > .001) r.face = Math.atan2(dx, dz);
+      if (d <= step) { p.set(tx, 0, tz); r.path.shift(); if (!r.path.length) { r.path = null; r.arrive?.(); } }
+      else p.set(p.x + dx / d * step, 0, p.z + dz / d * step);
+    }
+    if (r.holder && !r.mixer) r.holder.position.y = r.base === 'Walking' ? Math.abs(Math.sin(now / 90)) * .04 : 0; // fallback robot hop
+    r.pool.scale.setScalar((r.agent ? .85 : 1.2) * (hoverSid === r.s.sid ? 1.6 : 1)); // a hovered chip lights up its robots
+    r.obj.rotation.y = lerpAngle(r.obj.rotation.y, r.face, 1 - Math.exp(-12 * dt));
+  }
+  for (let i = packets.length - 1; i >= 0; i--) {
+    const k = (now - packets[i].t0) / packets[i].dur; if (k < 0) { packets[i].m.visible = false; continue; }
+    packets[i].m.visible = true; if (k >= 1) { scene.remove(packets[i].m); packets[i].m.material.dispose(); packets.splice(i, 1); continue; }
+    packets[i].m.position.copy(packets[i].curve.getPoint(k < .5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2));
+  }
+  for (const [k, s] of Object.entries(ST)) {
+    s.ring.material.color.set(s.on ? C.orange : C.purple);
+    s.ring.material.opacity += ((s.on ? .85 : (hover === k || cardAt === k) ? .5 : 0) - s.ring.material.opacity) * Math.min(1, dt * 8);
+  }
+  for (const m of spin) m.rotation.y += dt * .8;
+  controls.update(); renderer.render(scene, camera); labels.render(scene, camera);
+  if (fitCard && !cardEl.hidden) { // shortcut: fitted once per open, not while the camera turns; re-open the card after a big turn
+    fitCard = false;
+    const r = cardEl.getBoundingClientRect(), over = 8 - (r.top - stage.getBoundingClientRect().top);
+    const sr = stage.getBoundingClientRect(), right = r.right - (sr.right - 8), left = sr.left + 8 - r.left; // and inside the left/right edges
+    if (r.width && right > 0) card.center.x = Math.min(1, .5 + right / r.width); else if (r.width && left > 0) card.center.x = Math.max(0, .5 - left / r.width);
+    if (r.height && over > 0) card.center.y = Math.max(0, .5 - over / r.height);
+    labels.render(scene, camera);
+  }
+  layoutLabels(); // every frame, after the camera moved, so labels never lag behind walking robots
+}
+
+// ---------- per-robot step queue ----------
+const sleep = ms => new Promise(f => setTimeout(f, ms));
+function enqueue(r, step) { if (!live) return; r.q.push(step); if (r.q.length > 4) r.q.splice(0, r.q.length - 2); if (!r.busy) runQueue(r); }
+async function runQueue(r) {
+  r.busy = true;
+  while (r.q.length && robots.has(r.key)) {
+    const s = r.q.shift();
+    r.bubble.textContent = s.text;
+    await walkTo(r, s.st);
+    if (s.emote) emote(r, s.emote);
+    if (s.kind === 'tool') {
+      ST[s.st].on++; packet(r, s.st, '#a3a1ff', true);
+      while (!s.done && !r.q.length && robots.has(r.key)) await sleep(120);
+      if (s.done) { packet(r, s.st, s.ok ? '#ffb340' : '#ff453a', false); if (!s.ok) emote(r, 'No'); else if (s.cheer) emote(r, 'ThumbsUp'); await sleep(500); }
+      ST[s.st].on--;
+    } else await sleep(700);
+    if (s.sit) await sit(r);
+    s.after?.();
+  }
+  r.busy = false;
+}
+
+// ---------- state ----------
+let live = false, selected = null, pinned = false, colorIx = 0;
+const STALE = 60 * 60 * 1000;
+// a blocked session logs nothing, so one waiting on Huzi is kept for a day instead of an hour
+// shortcut: a session that died mid-wait without SessionEnd keeps its row up to a day; add a "dismiss" button if that bites
+const stale = (s, now = Date.now()) => now - s.last > (s.w.wait ? 864e5 : STALE);
+const statusOf = s => (s.w.wait ? 'waiting' : s.status); // one source of truth for "waiting": the wait rules in logic.mjs
+// Role card fields (from the Munder Difflin study). Tracked: name, role (lead + helpers), avatar colour, folder, permission mode,
+// status, current task, current tool, last lines, blocked reason.
+// Not tracked (no hook data): model (hooks don't get it, checked 25 Nov), note, context %, cost.
+function session(e) {
+  let s = sessions.get(e.sid);
+  if (!s) { s = { sid: e.sid, cwd: e.cwd, name: nameFor(e.sid), color: pickColor(), plan: [], now: null, status: 'idle', last: e.t, w: {}, c: { tools: 0, reads: 0, edits: 0, cmds: 0 } }; sessions.set(e.sid, s); }
+  if (e.cwd) s.cwd = e.cwd; s.last = e.t;
+  if (e.pm) s.pm = e.pm;
+  applyWait(s.w, e); return s;
+}
+
+const PRIV = new Map(), privCwd = c => (PRIV.has(c) || PRIV.set(c, 'Project ' + (PRIV.size + 1)), PRIV.get(c)); // folder names can be private too
+addEventListener('hashchange', () => location.reload()); // switching /#private on or off replays the feed under the new mode
+function handle(e) {
+  // screen-share mode: open the page as /#private and no prompt, command, file name or plan text is shown
+  // (a permission prompt's fixed wording stays: it only names the tool; an end-of-turn question becomes a blank, so its row still shows as "a question")
+  if (location.hash === '#private') { if (!/needs your permission to use/i.test(e.ev === 'Notification' ? e.sum : '')) e.sum = ''; if (e.ask) e.ask = ' '; e.plan?.items?.forEach(x => (x.c = '•••')); if (e.cwd) e.cwd = privCwd(e.cwd); }
+  if (!e.sid) return;
+  const s = session(e), r = robot(s, e.agent);
+  const st = e.tool ? stationFor(e.tool) : null, who = e.agent ? r.name + ' (helper)' : s.name;
+  switch (e.ev) {
+    case 'SessionStart': s.status = 'idle'; feed(e, s, who, '🟢', 'Clocked in'); break;
+    case 'UserPromptSubmit': s.task = e.sum; e.sum ||= 'sent a message'; s.status = 'working'; s.now = { icon: '📩', verb: 'Reading your message', sum: e.sum, t: e.t };
+      r.last = { st: 'inbox', text: '📩 ' + e.sum }; enqueue(r, { st: 'inbox', text: '📩 ' + e.sum, kind: 'say' }); feed(e, s, 'You', '📩', e.sum, 'you'); break;
+    case 'PreToolUse': {
+      if (e.plan) applyPlan(s.plan, e.plan);
+      if (/wrap_up$/.test(e.tool)) s.plan.forEach(x => x.s === 'in_progress' && (x.s = 'completed'));
+      s.status = 'working'; s.c.tools++; // a question shows as "waiting" through the wait rules (statusOf)
+      if (st === 'files') s.c.reads++; if (st === 'edit') s.c.edits++; if (st === 'term') s.c.cmds++;
+      const line = `${verbFor(e.tool)}${e.sum ? ': ' + e.sum : ''}`, text = `${ST[st].icon} ${line}`;
+      if (!e.agent) s.now = { icon: ST[st].icon, verb: verbFor(e.tool), sum: e.sum, t: e.t };
+      r.last = { st, text };
+      const step = { st, text, kind: 'tool', done: false, ok: true, cheer: st === 'edit' };
+      // hooks run as separate processes, so "finished" can land before "started"
+      if (r.early.has(e.tid)) { step.done = true; step.ok = r.early.get(e.tid); r.early.delete(e.tid); } else if (e.tid) r.pending.set(e.tid, step);
+      ST[st].recent.unshift({ who, text: line }); ST[st].recent.length = Math.min(ST[st].recent.length, 4);
+      enqueue(r, step); feed(e, s, who, ST[st].icon, line); break; }
+    case 'PostToolUse': case 'PostToolUseFailure': {
+      if (e.ev === 'PostToolUse' && st) ST[st].done++;
+      const step = e.tid && r.pending.get(e.tid), ok = e.ev === 'PostToolUse';
+      if (step) { step.done = true; step.ok = ok; r.pending.delete(e.tid); }
+      else if (e.tid) { if (r.early.size > 50) r.early.clear(); r.early.set(e.tid, ok); }
+      if (e.ev === 'PostToolUseFailure') feed(e, s, who, '⚠️', `Step failed: ${verbFor(e.tool)}`, 'bad'); break; }
+    case 'Notification': if (!s.w.wait || !(e.nt === 'permission_prompt' || /needs your permission/i.test(e.sum || ''))) { feed(e, s, who, '🔔', e.sum || 'Reminder'); break; } // e.g. the idle reminder: not a wait (see logic.mjs)
+      { const text = `⏳ ${r.name}: ${s.w.wait.kind === 'permission' ? 'needs your OK' : 'asked you'}`; // named, so two waiting bubbles can't be mixed up
+        r.last = { st: r.at, text }; enqueue(r, { st: r.at, text, kind: 'say', emote: 'Wave' }); } feed(e, s, who, '⏳', waitWords(s.w.wait)); break;
+    case 'Stop': s.status = 'idle'; s.now = { icon: '✅', verb: 'Done, your turn', sum: '', t: e.t };
+      if (s.w.wait?.kind === 'reply') { const text = `⏳ ${r.name}: asked you`; r.last = { st: 'lounge', text }; enqueue(r, { st: 'lounge', text, kind: 'say', emote: 'Wave', sit: true }); } // ended with a question: the bubble stays
+      else { r.last = { st: 'lounge', text: '' }; enqueue(r, { st: 'lounge', text: '✅ Done', kind: 'say', emote: 'ThumbsUp', sit: true, after: () => setTimeout(() => r.bubble.textContent === '✅ Done' && (r.bubble.textContent = ''), 4000) }); }
+      feed(e, s, who, '✅', 'Done, your turn'); break;
+    case 'SubagentStart': feed(e, s, who, '🤝', 'Joined'); enqueue(r, { st: 'meet', text: '👋 Ready to help', kind: 'say', emote: 'Wave' }); break;
+    case 'SubagentStop': feed(e, s, who, '🤝', 'Finished'); r.last = null;
+      if (live) enqueue(r, { st: 'meet', text: '✅ Handing back', kind: 'say', emote: 'ThumbsUp', after: () => setTimeout(() => removeRobot(r), 900) }); else removeRobot(r); break;
+    case 'SessionEnd': for (const o of [...robots.values()]) if (o.s === s) removeRobot(o); sessions.delete(s.sid); feed(e, s, who, '⚪', 'Clocked out'); break;
+  }
+  if (live) render();
+}
+
+// ---------- sidebar ----------
+const $ = id => document.getElementById(id);
+const fmtT = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+const ago = ms => ms < 60e3 ? Math.floor(ms / 1e3) + 's' : ms < 3600e3 ? Math.floor(ms / 60e3) + 'm ' + Math.floor(ms % 60e3 / 1e3) + 's' : Math.floor(ms / 3600e3) + 'h ' + Math.floor(ms % 3600e3 / 60e3) + 'm';
+const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+// Rewrites a block only when its HTML changed, and puts keyboard focus back on the same item (data-key),
+// so live updates don't throw a keyboard user out of the chips or the desk card.
+function setHTML(el, html) {
+  if (el._html === html) return;
+  const key = el.contains(document.activeElement) && document.activeElement.dataset.key;
+  el.innerHTML = el._html = html;
+  if (key) el.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+}
+// Inside the trading dashboard (its Agent Office space) this page is an iframe: send the top sessions up for the
+// home widget. Only the dashboard's own addresses receive it; the server also lets only them embed this page.
+const DASHBOARD = ['http://localhost:3000', 'http://127.0.0.1:3000'];
+function tellDashboard(list) {
+  if (window.parent === window) return;
+  const msg = { type: 'agent-office', sessions: list.slice(0, 2).map(s => { const n = header(s); return { name: s.name, status: statusOf(s), verb: n.verb, sum: n.sum }; }) };
+  for (const o of DASHBOARD) window.parent.postMessage(msg, o);
+}
+// Inside the desktop app (app.py, pywebview): hand it the open waits so it can pop up a Windows notification for each new one.
+// The first hand-over after a load is marked seed, so waits already open at start (or after a reload) don't pop up. The app dedupes.
+let appSent = null, appSeeded = false;
+function tellApp(list) {
+  const api = window.pywebview?.api; if (!api?.waiting || !live) return;
+  const items = list.filter(s => s.w.wait).map(s => ({ key: s.sid + ':' + s.w.wait.t, title: `${s.name} ${s.w.wait.kind === 'permission' ? 'needs your OK' : 'asked you something'}`, body: waitWords(s.w.wait) }));
+  const json = JSON.stringify(items); if (json === appSent) return;
+  appSent = json; api.waiting(items, !appSeeded); appSeeded = true;
+}
+const feedRows = [];
+function feed(e, s, who, icon, text, cls = '') { feedRows.unshift({ t: e.t, sid: s.sid, rk: e.agent ? s.sid + ':' + e.agent : s.sid, color: s.color, who, icon, text, cls }); if (feedRows.length > 80) feedRows.pop(); }
+const activeSessions = () => [...sessions.values()].filter(s => !stale(s)).sort((a, b) => b.last - a.last);
+const MODE = { default: 'Asks before acting', acceptEdits: 'Edits files without asking', plan: 'Plan only, no changes', auto: 'Auto: decides itself', bypassPermissions: 'Never asks', dontAsk: 'Never asks' };
+// on a short screen the card sits below the fold: scroll the side panel itself (scrollIntoView could also scroll the dashboard that embeds this page)
+// the card shows the picked session, or one of its helpers (selAgent = that robot's key)
+let selAgent = null;
+const header = s => s.w.wait ? { icon: '⏳', verb: s.w.wait.kind === 'permission' ? 'Needs your OK' : 'Asked you a question', sum: waitWords(s.w.wait, true), t: s.w.wait.t } : s.now || { icon: '☕', verb: 'Idle', sum: '', t: s.last }; // waiting: the blocked reason, in plain words
+function pickSession(sid, agentKey = null) {
+  selected = sid; selAgent = agentKey; pinned = true; render();
+  const a = document.querySelector('aside'), r = $('now').closest('section').getBoundingClientRect(), ar = a.getBoundingClientRect();
+  const d = r.bottom > ar.bottom ? Math.min(r.top - ar.top - 8, r.bottom - ar.bottom + 8) : r.top < ar.top ? r.top - ar.top - 8 : 0;
+  if (d) a.scrollBy({ top: d, behavior: REDUCE ? 'auto' : 'smooth' });
+}
+// the picked robot's role card: only rows that have data
+const dl = rows => rows.filter(Boolean).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+const steps = lines => lines.length && ['Last steps', `<ul>${lines.slice(0, 3).map(f => `<li>${f.icon} ${esc(f.text)}</li>`).join('')}</ul>`];
+const perms = s => s.pm && ['Permissions', esc(MODE[s.pm] || s.pm)];
+function helperFacts(r) {
+  return dl([['Role', `Helper of ${esc(r.s.name)}`], ['Folder', esc(r.s.cwd)], perms(r.s), steps(feedRows.filter(f => f.rk === r.key))]);
+}
+function facts(s) {
+  const helpers = [...robots.values()].filter(r => r.agent && r.s === s).map(r => r.name), step = s.plan.find(x => x.s === 'in_progress')?.c;
+  return dl([
+    ['Role', helpers.length ? `Lead, with ${helpers.length} helper${helpers.length > 1 ? 's' : ''}: ${esc(helpers.join(', '))}` : 'Lead'],
+    ['Folder', esc(s.cwd)],
+    (step || s.task) && ['Task', esc(step || s.task)],
+    perms(s),
+    steps(feedRows.filter(f => f.sid === s.sid && f.icon !== '⏳' && f.icon !== '✅')), // the wait and "done" are already the card's header line
+  ]);
+}
+function render() {
+  const list = activeSessions();
+  $('empty').hidden = list.length > 0;
+  if (!pinned || !list.find(s => s.sid === selected)) { pinned = false; selected = list[0]?.sid ?? null; }
+  setHTML($('chips'), list.filter(s => !s.w.wait).map(s => `<button class="chip" style="--c:${s.color}" aria-pressed="${s.sid === selected}" data-sid="${esc(s.sid)}" data-key="${esc(s.sid)}"><span class="dot" style="background:${s.color}"></span><b>${esc(s.name)}</b> in ${esc(s.cwd)} <small>${{ idle: 'done', waiting: 'waiting for you' }[statusOf(s)] || s.status}</small></button>`).join(''));
+  // waiting on you: longest wait first
+  const waits = list.filter(s => s.w.wait).sort((a, b) => a.w.wait.t - b.w.wait.t);
+  $('wq').classList.toggle('on', waits.length > 0); $('wqCount').textContent = waits.length || '';
+  setHTML($('wqList'), waits.length ? waits.map(s => `<button class="wq-row" data-sid="${esc(s.sid)}" data-key="w${esc(s.sid)}" aria-pressed="${s.sid === selected && !selAgent}"><i style="background:${s.color}"></i><span><b>${esc(s.name)}</b> in ${esc(s.cwd)}<small><em class="wq-tag${s.w.wait.kind === 'permission' ? '' : ' q'}">${s.w.wait.kind === 'permission' ? 'Needs OK' : 'Question'}</em>${esc(waitWords(s.w.wait, true))}</small></span><time data-since="${s.w.wait.t}"${Date.now() - s.w.wait.t > 600e3 ? ' class="late"' : ''}>${ago(Date.now() - s.w.wait.t)}</time></button>`).join('')
+    : '<p class="muted" style="margin:0 8px">Nobody right now.</p>');
+  for (const r of robots.values()) if (!r.agent) r.pill.lastChild.textContent = 'in ' + r.s.cwd; // the pill follows the session's folder, like its chip
+  const s = sessions.get(selected);
+  if (s) {
+    const hr = selAgent && robots.get(selAgent); if (!hr || hr.s !== s) selAgent = null; // a helper that left falls back to its lead
+    const n = hr ? { icon: hr.last ? ST[hr.last.st].icon : '🤝', verb: 'Helping ' + s.name, sum: hr.last ? hr.last.text.replace(/^\S+\s/, '') : 'Standing by', t: s.last } : header(s);
+    // the icon ring in the robot's colour is its avatar; the header line is its status and current tool
+    setHTML($('now'), `<div class="ico" style="box-shadow:inset 0 0 0 2px ${s.color}">${n.icon}</div><div><b>${esc(hr ? hr.name : s.name)}: ${esc(n.verb)}</b><span>${esc(n.sum)}</span></div>${hr ? '' : `<time data-t="${n.t}"${s.w.wait ? ' style="color:var(--orange);font-weight:600"' : ''}>${s.status === 'working' || s.w.wait ? ago(Date.now() - n.t) : ''}</time>`}`);
+    setHTML($('facts'), hr ? helperFacts(hr) : facts(s)); $('facts').hidden = false;
+    const done = s.plan.filter(x => x.s === 'completed').length;
+    $('planCount').textContent = s.plan.length ? `${done} of ${s.plan.length} done` : '';
+    $('planBar').style.width = s.plan.length ? (done / s.plan.length * 100) + '%' : '0';
+    setHTML($('plan'), s.plan.length ? s.plan.map(x => `<li class="${esc(x.s)}"><span class="m">${x.s === 'completed' ? '✅' : x.s === 'in_progress' ? '▶' : '○'}</span>${esc(x.c)}</li>`).join('') : '<li class="muted">No plan yet. Claude writes one for bigger jobs.</li>');
+    setHTML($('stats'), [['tools', 'steps'], ['reads', 'reads'], ['edits', 'edits'], ['cmds', 'commands']].map(([k, l]) => `<div><b>${s.c[k]}</b><span>${l}</span></div>`).join(''));
+  }
+  if (cardAt) showCard(cardAt);
+  tellDashboard(list); tellApp(list);
+  setHTML($('feed'), feedRows.map(f => `<li class="${f.cls}"><span class="dot" style="background:${f.color}"></span><time>${fmtT(f.t)}</time><span>${f.icon}</span><span><b>${esc(f.who)}</b> ${esc(f.text)}</span></li>`).join(''));
+}
+$('chips').addEventListener('click', ev => { const b = ev.target.closest('.chip'); if (b) pickSession(b.dataset.sid); });
+$('chips').addEventListener('pointerover', ev => (hoverSid = ev.target.closest('.chip')?.dataset.sid ?? null));
+$('chips').addEventListener('pointerleave', () => (hoverSid = null));
+$('wqList').addEventListener('click', ev => { const b = ev.target.closest('.wq-row'); if (b) pickSession(b.dataset.sid); });
+$('wqList').addEventListener('pointerover', ev => (hoverSid = ev.target.closest('.wq-row')?.dataset.sid ?? null));
+$('wqList').addEventListener('pointerleave', () => (hoverSid = null));
+setInterval(() => {
+  const t = document.querySelector('#now time'), s = sessions.get(selected), now = Date.now();
+  if (t && (s?.status === 'working' || s?.w.wait)) t.textContent = ago(now - Number(t.dataset.t));
+  for (const w of document.querySelectorAll('#wqList time')) { const ms = now - Number(w.dataset.since); w.textContent = ago(ms); w.classList.toggle('late', ms > 600e3); }
+}, 1000);
+setInterval(() => { // forget quiet sessions, so their robots, names and colours free up
+  const now = Date.now();
+  for (const r of [...robots.values()]) if (stale(r.s, now)) removeRobot(r);
+  for (const [sid, s] of sessions) if (stale(s, now)) sessions.delete(sid);
+  render();
+}, 30000);
+
+// ---------- boot ----------
+resize(); requestAnimationFrame(tick);
+// the sidebar and robot state start at once; robot bodies are attached when the 3D model arrives
+loadModel().then(m => { model = m; modelDone = true; robots.forEach(attachBody); $('loading').remove(); });
+const es = new EventSource('/events'); // the server resumes by event id after a reconnect, so nothing is lost or doubled
+es.onmessage = m => { try { handle(JSON.parse(m.data)); } catch (err) { console.error(err); } };
+addEventListener('pywebviewready', () => render()); // the app's bridge can arrive after the replay: seed then, so the next wait still pops up
+es.addEventListener('ready', () => {
+  if (live) return;
+  const now = Date.now();
+  for (const r of [...robots.values()]) {
+    if (stale(r.s, now)) { removeRobot(r); continue; }
+    if (r.last) { walkTo(r, r.last.st, true); r.bubble.textContent = r.last.text; if (r.last.st === 'lounge' && r.s.status === 'idle') sit(r, true); }
+  }
+  live = true; render();
+  $('live').classList.add('on'); $('liveTxt').textContent = 'Live';
+});
+es.onerror = () => { $('live').classList.remove('on'); $('liveTxt').textContent = 'Reconnecting… if this stays, restart Agent Office'; };
+es.onopen = () => { if (live) { $('live').classList.add('on'); $('liveTxt').textContent = 'Live'; } };
+</script>
+</body>
+</html>
