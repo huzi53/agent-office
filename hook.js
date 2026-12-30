@@ -10,14 +10,16 @@ const MAX = 1024 * 1024; // the log starts again from empty at 1 MB, or when its
 
 // never reach the log: passwords and keys in their common shapes, email addresses, IC, card, bank-account and phone numbers
 const hideKeys = s => String(s)
-  .replace(/\/\/([^\s\/:@]+):[^\s\/@]+@/g, '//$1:•••@')                                              // user:password@host in a link
+  .replace(/\/\/([^\s\/:@]*):[^\s\/@]+@/g, '//$1:•••@')                                              // user:password@host or :password@host in a link
   .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}/g, '•••@•••')                                  // email addresses (not "three@0.170.0")
   .replace(/\bBearer\s+\S+/gi, 'Bearer •••')
   .replace(/[A-Za-z0-9_\-]{32,}/g, '•••')                                                              // long keys and tokens
   .replace(/(?=[A-Za-z0-9_\-\/+=]*\d)(?=[A-Za-z0-9_\-\/+=]*[A-Z])(?=[A-Za-z0-9_\-\/+=]*[a-z])[A-Za-z0-9_\-\/+=]{32,}/g, '•••') // base64-style secrets (mixed case + digit, so plain folder paths survive)
   // "password: x", "password is x", DB_PASSWORD=x, access_token=x, {"password": "x"}, pw: x  (but not "tests passed: 12")
-  .replace(/((?:pass(?:word|wd|phrase|code)?|pwd|token|secret|api[_-]?key)(?:[_-]\w+)?|\b(?:pin|pw))["']?(\s*[=:]\s*|\s+is\s+)\S+/gi, '$1=•••')
-  .replace(/(--?(?:pass\w*|pwd|token|secret|api[_-]?key))[= ]\S+/gi, '$1 •••')                          // --password x
+  .replace(/((?:pass(?:word|wd|phrase|code)?|pwd|token|secret|api[_-]?key)(?:[_-]\w+)?|\b(?:pin|pw))["']?(\s*[=:]\s*|\s+is\s+)(?:"[^"]*"?|'[^']*'?|\S+)/gi, '$1=•••')
+  .replace(/(--?(?:pass\w*|pwd|token|secret|api[_-]?key))[= ](?:"[^"]*"?|'[^']*'?|\S+)/gi, '$1 •••')     // --password x, --password "x y"
+  .replace(/(\bauthorization)["']?\s*[:=]\s*["']?(?:[A-Za-z]+\s+)?\S+/gi, '$1: •••')                     // Authorization: Basic x
+  .replace(/((?:^|\s)(?:-u|--user))(?:=|\s*)(?:"[^"]*"?|'[^']*'?|[^\s:"']+:\S+)/g, '$1 •••')             // curl -u user:password
   .replace(/\b\d{6}-\d{2}-\d{4}\b/g, '•••')                                                             // IC number
   .replace(/\b\d{4}([ -])\d{4}\1\d{4}\1\d{4}\b/g, '•••')                                                // card number typed in four groups
   .replace(/\+?\b6?0\d{1,2}[ -]\d{3,4}[ -]?\d{4}\b/g, '•••')                                            // phone number

@@ -20,8 +20,9 @@ const mp = build({ hook_event_name: 'PreToolUse', session_id: 's', tool_name: 'm
 assert.strictEqual(mp.sum, 'plan.html');
 // tools it does not know: only a file name or a link's site, never the text they were given
 const other = tool_input => build({ hook_event_name: 'PreToolUse', session_id: 's', tool_name: 'mcp__x__send', tool_input }).sum;
-assert.ok(!other({ to: 'someone', text: 'private words' }), 'text given to other tools is not logged');
-assert.strictEqual(other({ url: 'https://example.com/private?token=abc' }), 'example.com');
+assert.strictEqual(other({ to: 'someone', text: 'private words' }), '', 'text given to other tools is not logged');
+assert.strictEqual(other({ url: 'https://me:pw123@example.com/private?token=abc' }), 'example.com');
+assert.strictEqual(other({ path: 7, url: 'not a link' }), '');
 const key = build({ hook_event_name: 'PreToolUse', session_id: 's', tool_name: 'Bash', tool_input: { command: 'curl -H "x-api-key: sk_live' + '_abcdefghijklmnopqrstuvwxyz012345" api' } });
 assert.ok(!key.sum.includes('sk_live'), 'keys are masked');
 // typed prompts are masked too: short passwords, IC numbers and card-length numbers
@@ -38,7 +39,11 @@ assert.strictEqual(say('word '.repeat(40)).slice(-1), '…', 'long text ends wit
 assert.ok(say('fix https://example.com/a/very/long/path/that/keeps/going/and/going/past/the/limit/of/one/hundred/and/forty/characters/in/total/yes/really').length > 60, 'a long link is kept, not cut down to one word');
 for (const [text, secret] of [['export DB_PASSWORD=hunter2', 'hunter2'], ['PGPASSWORD=hunter2 psql', 'hunter2'], ['curl ?access_token=abc123', 'abc123'], ['client_secret: abc123', 'abc123'], ['{"password": "hunter2"}', 'hunter2'], ['pw: hunter2', 'hunter2']])
   assert.ok(!say(text).includes(secret), 'still visible: ' + say(text));
-for (const plain of ['gold 4012 4020 4031 levels', 'run at 2026-11-11 23:41 sharp', 'npm install three@0.170.0', 'tests passed: 12'])
+for (const [text, secret] of [['password: "two words"', 'words'], ["DB_PASSWORD='two words' run", 'words'], ['--password "two words" now', 'words'], ['redis://:pw123@db.host/0', 'pw123'],
+  ['Authorization: Basic YWJjOjEyMw==', 'YWJj'], ['Authorization: token abc123', 'abc123'], ['curl -u admin:pw123 site', 'pw123'], ['curl --user "admin:two words" site', 'words'], ['password: "never closed', 'closed']])
+  assert.ok(!say(text).includes(secret), 'still visible: ' + say(text));
+{ const t = Date.now(); for (const x of ['a', '-u ', 'password "', 'token: ', '//', 'authorization ', '1 ', '@a.']) say(x.repeat(2000)); assert.ok(Date.now() - t < 1000, 'masking stays fast on odd text'); }
+for (const plain of ['gold 4012 4020 4031 levels', 'run at 2026-11-11 23:41 sharp', 'npm install three@0.170.0', 'tests passed: 12', 'git push -u origin main', 'python -u build.py'])
   assert.strictEqual(say(plain), plain, 'ordinary text must stay readable');
 assert.doesNotThrow(() => build({ hook_event_name: 'PreToolUse', session_id: 's', tool_name: 'Read', tool_input: null }), 'a null tool input still makes an event');
 assert.doesNotThrow(() => build({ hook_event_name: 'PreToolUse', session_id: 's', tool_name: 'mcp__ccd_turn__update_plan', tool_input: { items: 'oops' } }));
