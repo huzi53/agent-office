@@ -8,7 +8,7 @@
 
 - **"Waiting on you"** lists every chat that has a question or needs a permission, and how long it has waited.
 - **Click a robot** to see its task, its last steps and its plan.
-- **Your chats stay on your computer:** the log is a file in this folder. It keeps one short line per step, such as the start of your message, a file name or a command, and hides common passwords, keys, card numbers and phone numbers. Hiding is by pattern, so it can miss some. The page itself loads its 3D code, font and robot from the internet.
+- **Your chats stay on your computer:** the log is one file, `~/.claude/agent-office/events.jsonl`. It keeps one short line per step, such as the start of your message, a file name or a command, and hides common passwords, keys, card numbers and phone numbers. Hiding is by pattern, so it can miss some. The page itself loads its 3D code, font and robot from the internet.
 - **Screen sharing?** Open `/#private` and all names, questions and file names disappear.
 
 ## Try it
